@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
   getFirestore,
@@ -7,228 +7,250 @@ import {
   setDoc,
   getDoc,
   updateDoc,
+  deleteDoc,
   onSnapshot,
   collection,
-  getDocs,
-  deleteDoc,
-  serverTimestamp
+  addDoc,
+  serverTimestamp,
 } from 'firebase/firestore';
 import {
   Shield,
   Play,
+  Edit3,
   Users,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  Trophy,
+  QrCode,
   Copy,
   Check,
-  QrCode,
-  ArrowRight,
+  X,
+  Clock,
+  Trophy,
   RotateCcw,
-  Edit3,
   Plus,
   Trash2,
   Save,
   Download,
   Upload,
-  Monitor,
-  Smartphone,
-  ChevronRight,
   LogOut,
-  Video,
-  Image as ImageIcon,
-  AlertCircle,
+  ChevronRight,
+  CheckCircle2,
+  XCircle,
   Sparkles,
-  X
+  Image as ImageIcon,
+  Video,
+  Link2,
 } from 'lucide-react';
 
-// Firebase 設定（已填入你的專案設定）
+// ==========================================
+// 1. Firebase 初始化（已填入你的專案設定）
+// ==========================================
 const firebaseConfig = {
-  apiKey: "AIzaSyBt278IDlD39NW4mZ1jH7KPhTB4rU1gm2s",
-  authDomain: "fire-safety-quiz-981fd.firebaseapp.com",
-  projectId: "fire-safety-quiz-981fd",
-  storageBucket: "fire-safety-quiz-981fd.firebasestorage.app",
-  messagingSenderId: "28444568509",
-  appId: "1:28444568509:web:ba4bf73876f3e25128c0d4",
-  measurementId: "G-S44DGD4FT8"
+  apiKey: 'AIzaSyBt278IDlD39NW4mZ1jH7KPhTB4rU1gm2s',
+  authDomain: 'fire-safety-quiz-981fd.firebaseapp.com',
+  projectId: 'fire-safety-quiz-981fd',
+  storageBucket: 'fire-safety-quiz-981fd.firebasestorage.app',
+  messagingSenderId: '28444568509',
+  appId: '1:28444568509:web:ba4bf73876f3e25128c0d4',
+  measurementId: 'G-S44DGD4FT8',
 };
 
-// 避免重複初始化 Firebase
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Firestore 集合名稱
-const ROOMS_COL = 'quiz_rooms';
-const BANK_DOC_ID = 'default_fire_safety_bank';
-const BANK_COL = 'quiz_banks';
+// ==========================================
+// 2. 常數、選項配色（LIFIPS 柔和狀態色 + 高對比黑字）
+// ==========================================
+const OPTION_LABELS = ['A', 'B', 'C', 'D'];
 
-// 預設選項視覺樣式
 const OPTION_STYLES = [
   {
-    bg: 'bg-rose-600 hover:bg-rose-500 border-rose-400/50',
-    badge: 'bg-rose-800/70 text-rose-100',
-    label: 'A'
+    bg: 'bg-[#E6A4A6]',
+    hover: 'hover:bg-[#DDA0A3]',
+    border: 'border-[#B86A6D]',
+    badge: 'bg-[#7A2023] text-white',
+    text: 'text-[#1A1A1A]',
+    bar: 'bg-[#C96B6E]',
   },
   {
-    bg: 'bg-blue-600 hover:bg-blue-500 border-blue-400/50',
-    badge: 'bg-blue-800/70 text-blue-100',
-    label: 'B'
+    bg: 'bg-[#8299A5]',
+    hover: 'hover:bg-[#738B98]',
+    border: 'border-[#4E6470]',
+    badge: 'bg-[#2C424E] text-white',
+    text: 'text-[#111827]',
+    bar: 'bg-[#5A7583]',
   },
   {
-    bg: 'bg-amber-600 hover:bg-amber-500 border-amber-400/50',
-    badge: 'bg-amber-800/70 text-amber-100',
-    label: 'C'
+    bg: 'bg-[#F5D69E]',
+    hover: 'hover:bg-[#ECCA8B]',
+    border: 'border-[#C49D52]',
+    badge: 'bg-[#7D570F] text-white',
+    text: 'text-[#1A1A1A]',
+    bar: 'bg-[#D9A94E]',
   },
   {
-    bg: 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400/50',
-    badge: 'bg-emerald-800/70 text-emerald-100',
-    label: 'D'
-  }
+    bg: 'bg-[#77A384]',
+    hover: 'hover:bg-[#699476]',
+    border: 'border-[#456D51]',
+    badge: 'bg-[#214D2F] text-white',
+    text: 'text-[#111827]',
+    bar: 'bg-[#4E805D]',
+  },
 ];
 
-// 預設 10 題專業消防安全訓練範本
+// 預設 10 題範本
 const DEFAULT_QUESTIONS = [
   {
     id: 'q1',
-    question: '使用手提滅火筒滅火時，正確的操作口訣（PASS 原則）第一步是什麼？',
-    options: ['拉開安全插銷 (Pull)', '對準火源根部 (Aim)', '壓下手柄 (Squeeze)', '左右掃射 (Sweep)'],
+    text: '使用手提滅火筒滅火時，正確的操作口訣（PASS 原則）第一步是什麼？',
+    options: [
+      '拉開安全插銷 (Pull)',
+      '對準火源根部 (Aim)',
+      '壓下手柄 (Squeeze)',
+      '左右掃射 (Sweep)',
+    ],
     correctIndex: 0,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: 'PASS 原則為：Pull（拉開插銷）、Aim（對準火源根部）、Squeeze（壓下手柄）、Sweep（左右掃射）。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q2',
-    question: '發生油類火災（如廚房油鍋起火）時，絕對不可以使用哪一種滅火方式？',
-    options: ['蓋上鍋蓋隔絕空氣', '使用滅火毯', '直接用水潑滅', '使用乾粉或二氧化碳滅火筒'],
-    correctIndex: 2,
+    text: '發生火警需要逃生時，以下哪一項做法是正確的？',
+    options: [
+      '乘搭升降機盡快到達地面',
+      '沿逃生樓梯離開並順手關上防煙門',
+      '留在原地整理貴重物品',
+      '躲進沒有窗戶的儲物室',
+    ],
+    correctIndex: 1,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '油比水輕且沸點高，直接潑水會使熱油四濺並迅速汽化爆燃，導致火勢劇烈擴大。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q3',
-    question: '火警逃生時，若室內充滿濃煙，應採取何種姿勢移動？',
-    options: ['直立快跑', '低姿勢沿牆邊爬行或彎腰', '原地站立等待', '跳窗逃生'],
-    correctIndex: 1,
+    text: '防煙門在平日應保持什麼狀態，才能有效阻隔濃煙與高溫？',
+    options: [
+      '常開，方便人員出入',
+      '用木楔頂住保持通風',
+      '常關，且不得上鎖或阻塞',
+      '上鎖以防閒人進入',
+    ],
+    correctIndex: 2,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '濃煙與有毒氣體會向上浮升，接近地面的空氣相對較清晰且溫度較低。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q4',
-    question: '在火警疏散過程中，是否可以搭乘一般升降機（電梯）？',
-    options: ['可以，速度較快', '視情況而定', '絕對不可以', '只有高層住戶可以'],
+    text: '面對涉及電器的火警（在未切斷電源前），應避免使用哪一種滅火劑？',
+    options: [
+      '二氧化碳 (CO2) 滅火筒',
+      '乾粉滅火筒',
+      '清水或泡沫滅火劑',
+      '滅火氈',
+    ],
     correctIndex: 2,
-    timeLimit: 15,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '火警時可能隨時斷電導致困在電梯內，且電梯井容易形成煙囪效應吸入濃煙。'
+    timeLimit: 20,
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q5',
-    question: '開啟逃生門前，應先用手背輕觸門板與門把，這是為了確認什麼？',
-    options: ['門是否上鎖', '門後是否有高溫火勢', '門的材質', '是否有灰塵'],
-    correctIndex: 1,
-    timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '若門板或門把發燙，代表門外可能已有猛烈火勢，此時不應貿然開門，應改走其他出口或就地避難求救。'
+    text: '在香港遇有火警或其他緊急事故，應致電以下哪個緊急求助熱線？',
+    options: ['999', '1823', '911', '1122'],
+    correctIndex: 0,
+    timeLimit: 15,
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q6',
-    question: '燃燒三要素除了「可燃物」與「熱能（溫度）」之外，還需要哪一項？',
-    options: ['水分', '二氧化碳', '助燃物（氧氣）', '氮氣'],
-    correctIndex: 2,
+    text: '逃生通道或樓梯間放置雜物（如紙皮、單車），主要會造成什麼風險？',
+    options: [
+      '影響大廈外觀',
+      '阻塞逃生路線及助長火勢蔓延',
+      '降低物業管理費',
+      '增加冷氣耗電量',
+    ],
+    correctIndex: 1,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '滅火的基本原理就是移除燃燒三要素（可燃物、氧氣、熱能）中的任何一項。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q7',
-    question: '在香港遇有火警需要緊急救援時，應撥打哪一個緊急電話號碼？',
-    options: ['119', '999', '110', '911'],
+    text: '在濃煙密佈的走廊逃生時，應該採取什麼姿勢？',
+    options: [
+      '直立奔跑以加快速度',
+      '低姿勢靠近地面匍匐前進',
+      '雙手舉高慢慢行走',
+      '倒退行走觀察後方',
+    ],
     correctIndex: 1,
-    timeLimit: 15,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '香港的統一緊急求助電話為 999，接通後請保持冷靜並清楚說明地點與火警情況。'
+    timeLimit: 20,
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q8',
-    question: '電器設備起火且尚未切斷電源時，最適合使用哪一類滅火筒？',
-    options: ['水型滅火筒', '泡沫滅火筒', '二氧化碳 (CO2) 滅火筒', '濕毛巾拍打'],
+    text: '煮食時油鑊突然起火，以下哪一種處理方法最安全有效？',
+    options: [
+      '立即向油鑊潑冷水',
+      '端起油鑊衝向水龍頭',
+      '蓋上鑊蓋或滅火氈並關掉爐火',
+      '開啟抽氣扇把火焰抽走',
+    ],
     correctIndex: 2,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '二氧化碳不導電且滅火後不留殘渣，適合用於帶電設備火災。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q9',
-    question: '當衣物不幸著火時，應立即採取「停、躺、滾」動作，其主要目的是？',
-    options: ['讓火勢變慢', '隔絕氧氣壓滅火焰', '方便他人拍照記錄', '避免弄髒衣服'],
+    text: '手提滅火筒的壓力錶指針指向哪個區域時，代表壓力正常？',
+    options: ['紅色區域（過低）', '綠色區域（正常）', '黃色區域（過高）', '白色區域'],
     correctIndex: 1,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '切勿奔跑（會助長風勢與火勢），應立即停下、躺下並雙手掩面來回翻滾以隔絕氧氣。'
+    imageUrl: '',
+    videoUrl: '',
   },
   {
     id: 'q10',
-    question: '室內自動灑水系統的玻璃感溫球在達到指定溫度時會如何運作？',
-    options: ['發出警報聲但不會噴水', '玻璃球受熱破裂並自動噴水', '自動關閉電源', '通知管理處手動開啟'],
-    correctIndex: 1,
+    text: '檢查消防設備或進行巡查時，發現問題應如何處理？',
+    options: [
+      '假裝沒看見',
+      '自行拆卸修理',
+      '即時記錄並按程序向上級或負責人員呈報',
+      '等到明年例行檢查再說',
+    ],
+    correctIndex: 2,
     timeLimit: 20,
-    mediaType: 'none',
-    mediaUrl: '',
-    explanation: '感溫玻璃球內的液體受熱膨脹使球體破裂，水壓隨即開啟灑水頭進行初期滅火。'
-  }
+    imageUrl: '',
+    videoUrl: '',
+  },
 ];
 
-// 工具函式：產生 6 位數隨機 PIN 碼
-function generateRoomPin() {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+// ==========================================
+// 3. 工具函式
+// ==========================================
+function generatePin() {
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
-// 工具函式：解析 YouTube 嵌入式網址
-function getYouTubeEmbedUrl(url) {
-  if (!url) return null;
-  try {
-    const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
-    const match = url.match(regExp);
-    if (match && match[1]) {
-      return `https://www.youtube.com/embed/${match[1]}?rel=0&modestbranding=1`;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-// 工具函式：同步從網址讀取 ?pin=XXXXXX 或 #?pin=XXXXXX
-function readPinFromUrl() {
+function getPinFromCurrentUrl() {
   if (typeof window === 'undefined') return '';
   try {
     const searchParams = new URLSearchParams(window.location.search);
     const pinFromSearch = searchParams.get('pin');
-    if (pinFromSearch && /^\d{6}$/.test(pinFromSearch)) {
-      return pinFromSearch;
-    }
+    if (pinFromSearch && /^\d{6}$/.test(pinFromSearch)) return pinFromSearch;
+
     const hash = window.location.hash || '';
-    const queryIndex = hash.indexOf('?');
-    if (queryIndex !== -1) {
-      const hashParams = new URLSearchParams(hash.slice(queryIndex + 1));
+    const qIdx = hash.indexOf('?');
+    if (qIdx !== -1) {
+      const hashParams = new URLSearchParams(hash.slice(qIdx + 1));
       const pinFromHash = hashParams.get('pin');
-      if (pinFromHash && /^\d{6}$/.test(pinFromHash)) {
-        return pinFromHash;
-      }
+      if (pinFromHash && /^\d{6}$/.test(pinFromHash)) return pinFromHash;
     }
   } catch (err) {
     console.error('解析網址 PIN 參數失敗:', err);
@@ -236,166 +258,144 @@ function readPinFromUrl() {
   return '';
 }
 
-// 媒體渲染元件
-function QuestionMedia({ mediaType, mediaUrl }) {
-  if (!mediaUrl || mediaType === 'none') return null;
-
-  if (mediaType === 'image') {
-    return (
-      <div className="w-full max-w-2xl mx-auto my-4 rounded-xl overflow-hidden border border-slate-700 bg-slate-950/60">
-        <img
-          src={mediaUrl}
-          alt="題目配圖"
-          className="w-full max-h-72 object-contain mx-auto"
-        />
-      </div>
-    );
+function getYouTubeEmbedUrl(url) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.slice(1);
+      return id ? `https://www.youtube.com/embed/${id}` : null;
+    }
+    if (u.hostname.includes('youtube.com')) {
+      if (u.pathname.startsWith('/embed/')) return url;
+      const id = u.searchParams.get('v');
+      return id ? `https://www.youtube.com/embed/${id}` : null;
+    }
+  } catch {
+    return null;
   }
-
-  if (mediaType === 'youtube') {
-    const embedUrl = getYouTubeEmbedUrl(mediaUrl);
-    if (!embedUrl) return null;
-    return (
-      <div className="w-full max-w-2xl mx-auto my-4 aspect-video rounded-xl overflow-hidden border border-slate-700 bg-black">
-        <iframe
-          src={embedUrl}
-          title="題目影片"
-          className="w-full h-full"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-        />
-      </div>
-    );
-  }
-
-  if (mediaType === 'mp4') {
-    return (
-      <div className="w-full max-w-2xl mx-auto my-4 rounded-xl overflow-hidden border border-slate-700 bg-black">
-        <video src={mediaUrl} controls className="w-full max-h-72 mx-auto" />
-      </div>
-    );
-  }
-
   return null;
 }
 
+function isDirectVideoUrl(url) {
+  if (!url) return false;
+  return /\.(mp4|webm|ogg)(\?.*)?$/i.test(url);
+}
+
+// ==========================================
+// 4. 主元件
+// ==========================================
 export default function App() {
-  // 同步判斷是否從 QR Code 掃描進入（第一幀即生效，絕不閃爍顯示主持人選項）
-  const [initialPin] = useState(() => readPinFromUrl());
-  const [isJoinedViaQr] = useState(() => Boolean(readPinFromUrl()));
+  // 同步讀取 QR Code 參數，確保第一幀就決定是否隱藏主持人選項
+  const initialUrlPin = useMemo(() => getPinFromCurrentUrl(), []);
+  const [isJoinedViaQr] = useState(() => Boolean(initialUrlPin));
+  const [joinPinInput, setJoinPinInput] = useState(initialUrlPin);
 
-  // 核心模式：'home' | 'editor' | 'host' | 'player'
-  const [mode, setMode] = useState('home');
+  // 認證與核心畫面狀態
   const [user, setUser] = useState(null);
-  const [authReady, setAuthReady] = useState(false);
-
-  // 全域提示訊息（取代 alert）
-  const [toast, setToast] = useState(null);
-  const showToast = (message, type = 'info') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3200);
-  };
+  const [mode, setMode] = useState('home'); // 'home' | 'editor' | 'host' | 'player'
+  const [errorMsg, setErrorMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
 
   // 題庫狀態
   const [questions, setQuestions] = useState(DEFAULT_QUESTIONS);
-  const [isSavingBank, setIsSavingBank] = useState(false);
+  const [editingQuestions, setEditingQuestions] = useState(DEFAULT_QUESTIONS);
+  const [savingBank, setSavingBank] = useState(false);
 
-  // 房間與連線狀態
+  // 房間與玩家即時狀態
   const [roomPin, setRoomPin] = useState('');
   const [roomData, setRoomData] = useState(null);
   const [players, setPlayers] = useState([]);
-  const [isBusy, setIsBusy] = useState(false);
 
-  // 學員輸入狀態
-  const [joinPinInput, setJoinPinInput] = useState(initialPin);
+  // 學員端狀態
   const [nicknameInput, setNicknameInput] = useState('');
   const [playerDocId, setPlayerDocId] = useState(null);
   const [playerSelectedIndex, setPlayerSelectedIndex] = useState(null);
-  const [playerAnsweredAt, setPlayerAnsweredAt] = useState(null);
-  const [playerLastEarned, setPlayerLastEarned] = useState(0);
+  const [joining, setJoining] = useState(false);
 
   // 主持人輔助狀態
   const [timeLeft, setTimeLeft] = useState(0);
   const [copiedPin, setCopiedPin] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
 
   const nicknameRef = useRef(null);
   const jsonImportRef = useRef(null);
 
-  // 1. 初始化匿名登入
+  // 顯示短暫提示訊息
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
+  // 1) 匿名登入並監聽 Auth 狀態
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+    const unsub = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser) {
         setUser(currentUser);
-        setAuthReady(true);
       } else {
-        try {
-          const cred = await signInAnonymously(auth);
-          setUser(cred.user);
-        } catch (err) {
+        signInAnonymously(auth).catch((err) => {
           console.error('匿名登入失敗:', err);
-          showToast('Firebase 匿名登入失敗，請確認後台已啟用 Anonymous 登入', 'error');
-        } finally {
-          setAuthReady(true);
-        }
+          setErrorMsg('無法連線至認證服務，請確認 Firebase Authentication 已啟用匿名登入。');
+        });
       }
     });
     return () => unsub();
   }, []);
 
-  // 2. 從雲端載入已儲存的題庫（若存在）
-  useEffect(() => {
-    if (!authReady || !user) return;
-    const loadBank = async () => {
-      try {
-        const snap = await getDoc(doc(db, BANK_COL, BANK_DOC_ID));
-        if (snap.exists() && Array.isArray(snap.data().questions) && snap.data().questions.length > 0) {
-          setQuestions(snap.data().questions);
-        }
-      } catch (err) {
-        console.error('讀取題庫失敗（將使用預設範本）:', err);
-      }
-    };
-    loadBank();
-  }, [authReady, user]);
-
-  // 3. 若由 QR Code 進入，自動聚焦暱稱輸入框
+  // 2) 若透過 QR Code 進入，自動聚焦暱稱輸入框
   useEffect(() => {
     if (isJoinedViaQr && mode === 'home') {
-      const timer = setTimeout(() => {
-        nicknameRef.current?.focus();
-      }, 300);
+      const timer = setTimeout(() => nicknameRef.current?.focus(), 250);
       return () => clearTimeout(timer);
     }
   }, [isJoinedViaQr, mode]);
 
-  // 4. 監聽房間資料與學員清單
+  // 3) 載入雲端題庫
+  useEffect(() => {
+    if (!user) return;
+    const bankRef = doc(db, 'questionBanks', 'default');
+    const unsub = onSnapshot(
+      bankRef,
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data().questions) && snap.data().questions.length > 0) {
+          setQuestions(snap.data().questions);
+        }
+      },
+      (err) => {
+        console.warn('讀取雲端題庫失敗（將使用內建範本）:', err);
+      }
+    );
+    return () => unsub();
+  }, [user]);
+
+  // 4) 監聽房間資料與學員清單
   useEffect(() => {
     if (!roomPin || (mode !== 'host' && mode !== 'player')) return;
 
-    const roomRef = doc(db, ROOMS_COL, roomPin);
+    const roomRef = doc(db, 'rooms', roomPin);
     const unsubRoom = onSnapshot(
       roomRef,
       (snap) => {
-        if (!snap.exists()) {
-          showToast('房間已關閉或不存在', 'error');
+        if (snap.exists()) {
+          setRoomData(snap.data());
+        } else if (mode === 'player') {
+          setErrorMsg('主持人已結束或關閉此房間。');
           setRoomData(null);
           setMode('home');
-          return;
+          setRoomPin('');
+          setPlayerDocId(null);
         }
-        setRoomData(snap.data());
       },
       (err) => {
         console.error('監聽房間失敗:', err);
       }
     );
 
-    const playersRef = collection(db, ROOMS_COL, roomPin, 'players');
+    const playersCol = collection(db, 'rooms', roomPin, 'players');
     const unsubPlayers = onSnapshot(
-      playersRef,
+      playersCol,
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         list.sort((a, b) => (b.score || 0) - (a.score || 0));
@@ -412,134 +412,123 @@ export default function App() {
     };
   }, [roomPin, mode]);
 
-  // 5. 當題號切換時重置學員端作答狀態
-  const currentQuestionIndex = roomData?.currentQuestionIndex ?? 0;
+  // 5) 換題時重設學員作答狀態
   useEffect(() => {
-    if (mode === 'player') {
+    if (roomData?.status === 'question') {
       setPlayerSelectedIndex(null);
-      setPlayerAnsweredAt(null);
-      setPlayerLastEarned(0);
     }
-  }, [currentQuestionIndex, roomData?.status, mode]);
+  }, [roomData?.currentQuestionIndex, roomData?.status]);
 
-  // 6. 倒數計時器
+  // 6) 倒數計時器
   useEffect(() => {
     if (roomData?.status !== 'question' || !roomData?.questionStartedAt) {
       setTimeLeft(0);
       return;
     }
 
-    const currentQ = roomData.questions?.[roomData.currentQuestionIndex];
-    const limit = currentQ?.timeLimit || 20;
+    const q = roomData.questions?.[roomData.currentQuestionIndex];
+    const limit = Number(q?.timeLimit) || 20;
 
     const tick = () => {
-      const elapsedSec = (Date.now() - roomData.questionStartedAt) / 1000;
-      const remain = Math.max(0, Math.ceil(limit - elapsedSec));
+      const startedMs =
+        typeof roomData.questionStartedAt === 'number'
+          ? roomData.questionStartedAt
+          : Date.now();
+      const elapsed = Math.floor((Date.now() - startedMs) / 1000);
+      const remain = Math.max(0, limit - elapsed);
       setTimeLeft(remain);
     };
 
     tick();
-    const timer = setInterval(tick, 250);
-    return () => clearInterval(timer);
+    const interval = setInterval(tick, 500);
+    return () => clearInterval(interval);
   }, [roomData?.status, roomData?.questionStartedAt, roomData?.currentQuestionIndex, roomData?.questions]);
 
-  // 計算當前題目物件
-  const currentQuestion = useMemo(() => {
-    if (!roomData?.questions?.length) return null;
-    return roomData.questions[roomData.currentQuestionIndex] || null;
-  }, [roomData]);
+  // 目前題目
+  const currentQuestion =
+    roomData?.questions && roomData.currentQuestionIndex >= 0
+      ? roomData.questions[roomData.currentQuestionIndex]
+      : null;
 
-  // 產生加入網址與 QR Code 圖片網址
+  // 目前題目已作答人數與各選項分布
+  const answerStats = useMemo(() => {
+    const counts = [0, 0, 0, 0];
+    let totalAnswered = 0;
+    const qIdx = roomData?.currentQuestionIndex ?? -1;
+
+    players.forEach((p) => {
+      const ans = p.answers?.[String(qIdx)];
+      if (ans !== undefined && ans !== null && ans.selectedIndex >= 0 && ans.selectedIndex < 4) {
+        counts[ans.selectedIndex] += 1;
+        totalAnswered += 1;
+      }
+    });
+    return { counts, totalAnswered };
+  }, [players, roomData?.currentQuestionIndex]);
+
+  // QR Code 連結
   const joinUrl = useMemo(() => {
     if (typeof window === 'undefined' || !roomPin) return '';
-    return `${window.location.origin}${window.location.pathname}?pin=${roomPin}`;
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}?pin=${roomPin}`;
   }, [roomPin]);
 
   const qrImageUrl = useMemo(() => {
     if (!joinUrl) return '';
-    return `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(joinUrl)}`;
+    return `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=10&data=${encodeURIComponent(joinUrl)}`;
   }, [joinUrl]);
 
-  // 統計當前題目作答分佈
-  const answerStats = useMemo(() => {
-    const counts = [0, 0, 0, 0];
-    let answeredCount = 0;
-    players.forEach((p) => {
-      if (p.lastAnswerQuestionIndex === currentQuestionIndex && typeof p.lastAnswerIndex === 'number') {
-        if (p.lastAnswerIndex >= 0 && p.lastAnswerIndex < 4) {
-          counts[p.lastAnswerIndex] += 1;
-          answeredCount += 1;
-        }
-      }
-    });
-    return { counts, answeredCount };
-  }, [players, currentQuestionIndex]);
-
-  // 取得自己這位學員的即時資料
-  const me = useMemo(() => {
-    if (!playerDocId) return null;
-    return players.find((p) => p.id === playerDocId) || null;
-  }, [players, playerDocId]);
-
-  const myRank = useMemo(() => {
-    if (!playerDocId) return null;
-    const idx = players.findIndex((p) => p.id === playerDocId);
-    return idx >= 0 ? idx + 1 : null;
-  }, [players, playerDocId]);
-
-  // ========== 主持人操作函式 ==========
+  // ==========================================
+  // 5. 主持人操作函式
+  // ==========================================
   const handleCreateRoom = async () => {
-    if (!authReady || !user) {
-      showToast('正在連線 Firebase，請稍候再試', 'info');
+    setErrorMsg('');
+    if (!user) {
+      setErrorMsg('正在連線至伺服器，請稍候再試。');
       return;
     }
-    if (!questions.length) {
-      showToast('題庫為空，請先新增題目', 'error');
-      return;
-    }
-
-    setIsBusy(true);
+    setCreatingRoom(true);
     try {
-      const pin = generateRoomPin();
-      await setDoc(doc(db, ROOMS_COL, pin), {
-        pin,
+      const newPin = generatePin();
+      const roomRef = doc(db, 'rooms', newPin);
+      await setDoc(roomRef, {
+        pin: newPin,
         hostUid: user.uid,
         status: 'lobby',
         currentQuestionIndex: 0,
         questionStartedAt: null,
         questions,
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
       });
-      setRoomPin(pin);
+      setRoomPin(newPin);
       setMode('host');
-      showToast(`已成功建立房間：${pin}`, 'success');
     } catch (err) {
       console.error('建立房間失敗:', err);
-      showToast('建立房間失敗，請檢查 Firebase Firestore 規則與網路連線', 'error');
+      setErrorMsg('建立房間失敗：請檢查 Firebase Firestore 規則與匿名登入設定。');
     } finally {
-      setIsBusy(false);
+      setCreatingRoom(false);
     }
   };
 
   const handleStartQuiz = async () => {
-    if (!roomPin) return;
+    if (!roomPin || !roomData?.questions?.length) return;
     try {
-      await updateDoc(doc(db, ROOMS_COL, roomPin), {
+      await updateDoc(doc(db, 'rooms', roomPin), {
         status: 'question',
         currentQuestionIndex: 0,
-        questionStartedAt: Date.now()
+        questionStartedAt: Date.now(),
       });
     } catch (err) {
       console.error('開始測驗失敗:', err);
-      showToast('無法開始測驗，請重試', 'error');
+      setErrorMsg('無法開始測驗，請再試一次。');
     }
   };
 
   const handleRevealAnswer = async () => {
     if (!roomPin) return;
     try {
-      await updateDoc(doc(db, ROOMS_COL, roomPin), {
-        status: 'reveal'
+      await updateDoc(doc(db, 'rooms', roomPin), {
+        status: 'reveal',
       });
     } catch (err) {
       console.error('公布答案失敗:', err);
@@ -548,17 +537,17 @@ export default function App() {
 
   const handleNextQuestion = async () => {
     if (!roomPin || !roomData) return;
-    const nextIdx = roomData.currentQuestionIndex + 1;
+    const nextIdx = (roomData.currentQuestionIndex || 0) + 1;
     try {
-      if (nextIdx >= (roomData.questions?.length || 0)) {
-        await updateDoc(doc(db, ROOMS_COL, roomPin), {
-          status: 'finished'
+      if (nextIdx >= roomData.questions.length) {
+        await updateDoc(doc(db, 'rooms', roomPin), {
+          status: 'finished',
         });
       } else {
-        await updateDoc(doc(db, ROOMS_COL, roomPin), {
+        await updateDoc(doc(db, 'rooms', roomPin), {
           status: 'question',
           currentQuestionIndex: nextIdx,
-          questionStartedAt: Date.now()
+          questionStartedAt: Date.now(),
         });
       }
     } catch (err) {
@@ -567,16 +556,12 @@ export default function App() {
   };
 
   const handleCloseRoom = async () => {
-    if (!roomPin) {
-      setMode('home');
-      return;
-    }
     try {
-      const pSnap = await getDocs(collection(db, ROOMS_COL, roomPin, 'players'));
-      await Promise.all(pSnap.docs.map((d) => deleteDoc(d.ref)));
-      await deleteDoc(doc(db, ROOMS_COL, roomPin));
+      if (roomPin) {
+        await deleteDoc(doc(db, 'rooms', roomPin));
+      }
     } catch (err) {
-      console.error('刪除房間時發生錯誤:', err);
+      console.warn('刪除房間失敗:', err);
     } finally {
       setRoomPin('');
       setRoomData(null);
@@ -586,193 +571,199 @@ export default function App() {
     }
   };
 
-  const handleCopyText = async (text, target) => {
+  const copyText = async (text, type) => {
     try {
       await navigator.clipboard.writeText(text);
-      if (target === 'pin') {
+      if (type === 'pin') {
         setCopiedPin(true);
         setTimeout(() => setCopiedPin(false), 1800);
       } else {
         setCopiedLink(true);
         setTimeout(() => setCopiedLink(false), 1800);
       }
-      showToast('已複製到剪貼簿', 'success');
+      showToast('已複製到剪貼簿');
     } catch {
-      showToast('複製失敗，請手動選取複製', 'error');
+      showToast('複製失敗，請手動選取複製');
     }
   };
 
-  // ========== 學員操作函式 ==========
+  // ==========================================
+  // 6. 學員操作函式
+  // ==========================================
   const handleJoinRoom = async (e) => {
     e.preventDefault();
-    const cleanPin = joinPinInput.replace(/\D/g, '').slice(0, 6);
-    const cleanName = nicknameInput.trim();
+    setErrorMsg('');
+    const pin = joinPinInput.trim();
+    const nickname = nicknameInput.trim();
 
-    if (cleanPin.length !== 6) {
-      showToast('請輸入正確的 6 位數房間代碼 (PIN)', 'error');
+    if (!/^\d{6}$/.test(pin)) {
+      setErrorMsg('請輸入正確的 6 位數房間代碼（PIN）。');
       return;
     }
-    if (!cleanName) {
-      showToast('請輸入你的暱稱或編號', 'error');
-      nicknameRef.current?.focus();
+    if (!nickname) {
+      setErrorMsg('請輸入你的暱稱或編號。');
       return;
     }
-    if (!authReady || !user) {
-      showToast('正在連線 Firebase，請稍候再試', 'info');
+    if (!user) {
+      setErrorMsg('正在連線至伺服器，請稍候再試。');
       return;
     }
 
-    setIsBusy(true);
+    setJoining(true);
     try {
-      const roomRef = doc(db, ROOMS_COL, cleanPin);
-      const roomSnap = await getDoc(roomRef);
+      const roomSnap = await getDoc(doc(db, 'rooms', pin));
       if (!roomSnap.exists()) {
-        showToast('找不到此房間代碼，請確認是否輸入正確', 'error');
-        setIsBusy(false);
+        setErrorMsg('找不到此房間代碼，請確認 PIN 碼是否正確。');
+        setJoining(false);
         return;
       }
 
-      const pId = user.uid;
-      await setDoc(
-        doc(db, ROOMS_COL, cleanPin, 'players', pId),
-        {
-          nickname: cleanName,
-          score: 0,
-          correctCount: 0,
-          lastAnswerQuestionIndex: -1,
-          lastAnswerIndex: null,
-          joinedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
+      const playerRef = await addDoc(collection(db, 'rooms', pin, 'players'), {
+        uid: user.uid,
+        nickname,
+        score: 0,
+        answers: {},
+        joinedAt: serverTimestamp(),
+      });
 
-      setRoomPin(cleanPin);
-      setPlayerDocId(pId);
+      setPlayerDocId(playerRef.id);
+      setRoomPin(pin);
       setMode('player');
-      showToast(`歡迎加入！${cleanName}`, 'success');
     } catch (err) {
       console.error('加入房間失敗:', err);
-      showToast('加入房間失敗，請檢查網路連線', 'error');
+      setErrorMsg('加入房間失敗，請檢查網路連線或稍後再試。');
     } finally {
-      setIsBusy(false);
+      setJoining(false);
     }
   };
 
-  const handleSubmitAnswer = async (optionIdx) => {
+  const handleSubmitAnswer = async (optionIndex) => {
     if (
-      mode !== 'player' ||
-      roomData?.status !== 'question' ||
-      !currentQuestion ||
-      playerSelectedIndex !== null ||
-      !playerDocId
+      !roomPin ||
+      !playerDocId ||
+      !roomData ||
+      roomData.status !== 'question' ||
+      playerSelectedIndex !== null
     ) {
       return;
     }
 
-    const now = Date.now();
-    setPlayerSelectedIndex(optionIdx);
-    setPlayerAnsweredAt(now);
+    setPlayerSelectedIndex(optionIndex);
+    const qIdx = roomData.currentQuestionIndex;
+    const q = roomData.questions?.[qIdx];
+    const isCorrect = optionIndex === q?.correctIndex;
 
-    const isCorrect = optionIdx === currentQuestion.correctIndex;
-    const limit = currentQuestion.timeLimit || 20;
-    const elapsedSec = Math.max(0, (now - (roomData.questionStartedAt || now)) / 1000);
-    const speedRatio = Math.max(0, Math.min(1, 1 - elapsedSec / limit));
-    const earned = isCorrect ? Math.round(500 + 500 * speedRatio) : 0;
-    setPlayerLastEarned(earned);
+    const limit = Number(q?.timeLimit) || 20;
+    const startedMs =
+      typeof roomData.questionStartedAt === 'number'
+        ? roomData.questionStartedAt
+        : Date.now();
+    const elapsedSec = Math.max(0, (Date.now() - startedMs) / 1000);
+    const timeBonus = Math.round(Math.max(0, (limit - elapsedSec) / limit) * 500);
+    const points = isCorrect ? 500 + timeBonus : 0;
+
+    const me = players.find((p) => p.id === playerDocId);
+    const newScore = (me?.score || 0) + points;
 
     try {
-      const currentScore = me?.score || 0;
-      const currentCorrect = me?.correctCount || 0;
-      await updateDoc(doc(db, ROOMS_COL, roomPin, 'players', playerDocId), {
-        score: currentScore + earned,
-        correctCount: currentCorrect + (isCorrect ? 1 : 0),
-        lastAnswerQuestionIndex: currentQuestionIndex,
-        lastAnswerIndex: optionIdx,
-        lastAnswerCorrect: isCorrect,
-        lastAnsweredAt: now
+      await updateDoc(doc(db, 'rooms', roomPin, 'players', playerDocId), {
+        score: newScore,
+        [`answers.${qIdx}`]: {
+          selectedIndex: optionIndex,
+          isCorrect,
+          points,
+          answeredAt: Date.now(),
+        },
       });
     } catch (err) {
-      console.error('送出答案失敗:', err);
-      showToast('作答送出失敗，請檢查網路', 'error');
+      console.error('提交答案失敗:', err);
+      setErrorMsg('提交答案失敗，請檢查網路連線。');
     }
   };
 
-  const handleLeavePlayer = () => {
+  const handleLeaveAsPlayer = () => {
     setRoomPin('');
     setRoomData(null);
-    setPlayers([]);
     setPlayerDocId(null);
     setPlayerSelectedIndex(null);
     setMode('home');
   };
 
-  // ========== 題庫編輯器操作函式 ==========
-  const handleSaveBankToCloud = async () => {
-    if (!authReady || !user) {
-      showToast('尚未完成雲端連線', 'error');
+  // ==========================================
+  // 7. 題庫編輯器操作
+  // ==========================================
+  const openEditor = () => {
+    setEditingQuestions(JSON.parse(JSON.stringify(questions)));
+    setMode('editor');
+  };
+
+  const updateEditQuestion = (idx, field, value) => {
+    setEditingQuestions((prev) => {
+      const next = [...prev];
+      next[idx] = { ...next[idx], [field]: value };
+      return next;
+    });
+  };
+
+  const updateEditOption = (qIdx, optIdx, value) => {
+    setEditingQuestions((prev) => {
+      const next = [...prev];
+      const opts = [...next[qIdx].options];
+      opts[optIdx] = value;
+      next[qIdx] = { ...next[qIdx], options: opts };
+      return next;
+    });
+  };
+
+  const addEditQuestion = () => {
+    setEditingQuestions((prev) => [
+      ...prev,
+      {
+        id: `q_${Date.now()}`,
+        text: '請輸入題目內容',
+        options: ['選項 A', '選項 B', '選項 C', '選項 D'],
+        correctIndex: 0,
+        timeLimit: 20,
+        imageUrl: '',
+        videoUrl: '',
+      },
+    ]);
+  };
+
+  const removeEditQuestion = (idx) => {
+    if (editingQuestions.length <= 1) {
+      showToast('至少需要保留 1 題');
       return;
     }
-    setIsSavingBank(true);
+    setEditingQuestions((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveBank = async () => {
+    setSavingBank(true);
     try {
-      await setDoc(doc(db, BANK_COL, BANK_DOC_ID), {
-        questions,
+      await setDoc(doc(db, 'questionBanks', 'default'), {
+        questions: editingQuestions,
         updatedAt: serverTimestamp(),
-        updatedBy: user.uid
       });
-      showToast('題庫已成功儲存至雲端！', 'success');
+      setQuestions(editingQuestions);
+      showToast('題庫已儲存至雲端！');
+      setMode('home');
     } catch (err) {
       console.error('儲存題庫失敗:', err);
-      showToast('儲存失敗，請檢查 Firebase 權限', 'error');
+      setErrorMsg('儲存題庫失敗，請檢查 Firebase 權限設定。');
     } finally {
-      setIsSavingBank(false);
+      setSavingBank(false);
     }
-  };
-
-  const handleUpdateQuestion = (index, field, value) => {
-    setQuestions((prev) =>
-      prev.map((q, i) => (i === index ? { ...q, [field]: value } : q))
-    );
-  };
-
-  const handleUpdateOption = (qIndex, optIndex, value) => {
-    setQuestions((prev) =>
-      prev.map((q, i) => {
-        if (i !== qIndex) return q;
-        const newOpts = [...q.options];
-        newOpts[optIndex] = value;
-        return { ...q, options: newOpts };
-      })
-    );
-  };
-
-  const handleAddQuestion = () => {
-    const newQ = {
-      id: `q_${Date.now()}`,
-      question: '請輸入新的題目內容',
-      options: ['選項 A', '選項 B', '選項 C', '選項 D'],
-      correctIndex: 0,
-      timeLimit: 20,
-      mediaType: 'none',
-      mediaUrl: '',
-      explanation: ''
-    };
-    setQuestions((prev) => [...prev, newQ]);
-  };
-
-  const handleDeleteQuestion = (index) => {
-    if (questions.length <= 1) {
-      showToast('題庫至少需要保留 1 題', 'error');
-      return;
-    }
-    setQuestions((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(questions, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(editingQuestions, null, 2)], {
+      type: 'application/json',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'quiz_questions.json';
+    a.download = 'workshop-questions.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -784,40 +775,83 @@ export default function App() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].question && Array.isArray(parsed[0].options)) {
-          setQuestions(parsed);
-          showToast(`成功匯入 ${parsed.length} 題，記得按「儲存至雲端」`, 'success');
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setEditingQuestions(parsed);
+          showToast(`已匯入 ${parsed.length} 題`);
         } else {
-          showToast('JSON 格式不正確', 'error');
+          setErrorMsg('JSON 格式錯誤，必須為題目陣列。');
         }
       } catch {
-        showToast('無法解析 JSON 檔案', 'error');
+        setErrorMsg('無法解析 JSON 檔案。');
       }
     };
     reader.readAsText(file);
     e.target.value = '';
   };
 
-  // ========== 畫面渲染 ==========
+  // 輔助元件：題目媒體（圖片 / YouTube / MP4）
+  const renderMedia = (q) => {
+    if (!q?.imageUrl && !q?.videoUrl) return null;
+    const ytEmbed = getYouTubeEmbedUrl(q.videoUrl);
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-4 my-2">
+        {q.imageUrl && (
+          <img
+            src={q.imageUrl}
+            alt="題目圖片"
+            className="max-h-52 rounded-lg border border-[#C9A8A4] object-contain bg-white shadow-sm"
+          />
+        )}
+        {ytEmbed && (
+          <iframe
+            src={ytEmbed}
+            title="題目影片"
+            className="w-full max-w-md aspect-video rounded-lg border border-[#C9A8A4] shadow-sm"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        )}
+        {!ytEmbed && isDirectVideoUrl(q.videoUrl) && (
+          <video
+            src={q.videoUrl}
+            controls
+            className="max-h-52 rounded-lg border border-[#C9A8A4] bg-black shadow-sm"
+          />
+        )}
+      </div>
+    );
+  };
+
+  // 我的學員資料
+  const myPlayer = players.find((p) => p.id === playerDocId);
+  const myRank = myPlayer ? players.findIndex((p) => p.id === playerDocId) + 1 : 0;
+  const myCurrentAnswer =
+    roomData && myPlayer ? myPlayer.answers?.[String(roomData.currentQuestionIndex)] : null;
+
+  // ==========================================
+  // 8. 畫面渲染
+  // ==========================================
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-blue-500/30">
-      {/* 頂部導覽列 */}
-      <header className="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-4 py-3">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-[#F5F6F8] text-[#1E293B] flex flex-col font-sans">
+      {/* 頂部導覽列（LIFIPS 磚紅高對比主題） */}
+      <header className="sticky top-0 z-30 bg-[#8B261D] text-white shadow-md px-4 py-3">
+        <div className="max-w-[1600px] w-full mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center shrink-0">
-              <Shield className="w-6 h-6 text-blue-400" />
+            <div className="w-9 h-9 rounded-lg bg-white/15 border border-white/30 flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5 text-white" />
             </div>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
-              專業訓練互動答題系統
-            </h1>
+            <div className="truncate">
+              <h1 className="text-lg sm:text-xl font-bold tracking-wide text-white truncate">
+                溫故知新工作坊
+              </h1>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {mode === 'host' && roomPin && (
+            {mode === 'host' && roomData && (
               <button
                 onClick={handleCloseRoom}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-sm font-medium transition"
+                className="px-3.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm font-semibold flex items-center gap-1.5 transition"
               >
                 <LogOut className="w-4 h-4" />
                 結束房間
@@ -825,8 +859,8 @@ export default function App() {
             )}
             {mode === 'player' && (
               <button
-                onClick={handleLeavePlayer}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition"
+                onClick={handleLeaveAsPlayer}
+                className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm font-semibold flex items-center gap-1.5 transition"
               >
                 <LogOut className="w-4 h-4" />
                 離開
@@ -835,7 +869,7 @@ export default function App() {
             {mode === 'editor' && (
               <button
                 onClick={() => setMode('home')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium transition"
+                className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/30 text-white text-sm font-semibold transition"
               >
                 返回首頁
               </button>
@@ -844,502 +878,480 @@ export default function App() {
         </div>
       </header>
 
-      {/* 全域 Toast 提示 */}
-      {toast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 w-full max-w-md pointer-events-none">
-          <div
-            className={`px-4 py-3 rounded-xl shadow-2xl border flex items-center gap-2.5 text-sm font-medium backdrop-blur ${
-              toast.type === 'error'
-                ? 'bg-rose-950/90 border-rose-500/60 text-rose-100'
-                : toast.type === 'success'
-                ? 'bg-emerald-950/90 border-emerald-500/60 text-emerald-100'
-                : 'bg-slate-900/95 border-slate-600 text-slate-100'
-            }`}
-          >
-            {toast.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            ) : toast.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            ) : (
-              <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
-            )}
-            <span>{toast.message}</span>
+      {/* 錯誤訊息橫幅 */}
+      {errorMsg && (
+        <div className="max-w-5xl w-full mx-auto px-4 pt-4">
+          <div className="bg-[#FDF2F2] border border-[#D9888A] text-[#7A2023] px-4 py-3 rounded-lg flex items-center justify-between gap-3 text-sm font-medium shadow-sm">
+            <span>{errorMsg}</span>
+            <button onClick={() => setErrorMsg('')} className="hover:opacity-70">
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
       )}
 
-      {/* 主要內容區 */}
-      <main className="flex-1 flex flex-col">
-        {/* ==================== 1. 首頁 ==================== */}
-        {mode === 'home' && (
+      {/* 短暫提示 Toast */}
+      {toastMsg && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#1E293B] text-white px-5 py-2.5 rounded-full shadow-lg text-sm font-medium">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* ==================== 1. 首頁 ==================== */}
+      {mode === 'home' && (
+        <main className="flex-1 flex items-center justify-center px-4 py-10">
           <div
             className={
               isJoinedViaQr
-                ? 'flex-1 flex items-center justify-center px-4 py-8'
-                : 'flex-1 max-w-5xl w-full mx-auto px-4 py-8 flex items-center'
+                ? 'w-full max-w-md mx-auto'
+                : 'w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6'
             }
           >
-            <div
-              className={
-                isJoinedViaQr
-                  ? 'w-full max-w-md'
-                  : 'w-full grid grid-cols-1 md:grid-cols-2 gap-6'
-              }
-            >
-              {/* 主持人控制台：僅在非 QR Code 掃描進入時顯示 */}
-              {!isJoinedViaQr && (
-                <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between gap-6">
-                  <div className="space-y-4">
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-300 text-xs font-semibold">
-                      <Monitor className="w-3.5 h-3.5" />
-                      主持人控制台（投影端）
-                    </div>
-                    <h2 className="text-2xl font-bold text-white">發起即時連線訓練測驗</h2>
-                    <p className="text-slate-400 text-sm leading-relaxed">
-                      建立專屬訓練房間並產生 6 位數 PIN 碼與 QR Code，讓現場學員用手機掃描即可即時加入作答。支援圖片、YouTube／MP4 影片嵌入與即時排行榜。
-                    </p>
-                    <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between">
-                      <span className="text-sm text-slate-400">目前題庫數量</span>
-                      <span className="text-base font-bold text-white">{questions.length} 題</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <button
-                      onClick={handleCreateRoom}
-                      disabled={isBusy}
-                      className="w-full py-3.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold flex items-center justify-center gap-2 transition shadow-lg shadow-blue-900/30"
-                    >
-                      <Play className="w-5 h-5" />
-                      {isBusy ? '正在建立房間...' : '建立房間並開始（Host）'}
-                    </button>
-                    <button
-                      onClick={() => setMode('editor')}
-                      className="w-full py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center justify-center gap-2 transition"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                      編輯 {questions.length} 題範本與媒體（題庫管理）
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* 學員作答端 */}
-              <form
-                onSubmit={handleJoinRoom}
-                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between gap-5"
-              >
+            {/* 主持人控制台：僅在非 QR Code 掃描進入時顯示 */}
+            {!isJoinedViaQr && (
+              <div className="bg-white border border-[#C9A8A4] rounded-xl p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6">
                 <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
-                    <Smartphone className="w-3.5 h-3.5" />
-                    學員作答端（手機／平板）
-                  </div>
-                  <h2 className="text-2xl font-bold text-white">加入訓練房間</h2>
-                  <p className="text-slate-400 text-sm leading-relaxed">
-                    {isJoinedViaQr
-                      ? '已自動填入房間代碼！請輸入你的暱稱或編號，即可同步連線進入大廳等待開考。'
-                      : '請輸入主螢幕上顯示的 6 位數房間代碼 (PIN) 及你的暱稱或編號，即可同步連線進入大廳等待開考。'}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F5E8E7] border border-[#D4B0AC] text-[#8B261D] text-xs font-bold">
+                    主持人控制台（投影端）
+                  </span>
+                  <h2 className="text-2xl font-bold text-[#1E293B]">
+                    發起即時連線訓練測驗
+                  </h2>
+                  <p className="text-[#475569] text-sm leading-relaxed">
+                    建立專屬訓練房間並產生 6 位數 PIN 碼與 QR Code，讓現場學員用手機即時掃碼加入作答。支援圖片、YouTube／MP4 影片嵌入與即時排行榜。
                   </p>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-400">
-                      房間代碼（6 位數 PIN）
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={joinPinInput}
-                      onChange={(e) => setJoinPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="例如：123456"
-                      className="w-full py-3.5 px-4 rounded-xl bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-center text-2xl font-bold tracking-[0.35em] text-white placeholder:text-slate-600 placeholder:tracking-normal placeholder:text-base"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-slate-400">
-                      學員暱稱 / 編號
-                    </label>
-                    <input
-                      ref={nicknameRef}
-                      type="text"
-                      maxLength={20}
-                      value={nicknameInput}
-                      onChange={(e) => setNicknameInput(e.target.value)}
-                      placeholder="例如：陳大文 / A隊-01"
-                      className="w-full py-3 px-4 rounded-xl bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-base text-white placeholder:text-slate-600"
-                    />
+                  <div className="flex items-center justify-between bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-4 py-3 text-sm">
+                    <span className="text-[#475569] font-medium">目前題庫數量</span>
+                    <span className="font-bold text-[#8B261D] text-base">
+                      {questions.length} 題
+                    </span>
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={isBusy}
-                  className="w-full py-3.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold flex items-center justify-center gap-2 transition shadow-lg shadow-blue-900/30"
-                >
-                  {isBusy ? '連線中...' : '加入大廳'}
-                  <ArrowRight className="w-5 h-5" />
-                </button>
-              </form>
+                <div className="space-y-3">
+                  <button
+                    onClick={handleCreateRoom}
+                    disabled={creatingRoom}
+                    className="w-full py-3.5 px-5 rounded-lg bg-[#8B261D] hover:bg-[#701E17] disabled:opacity-60 text-white font-bold flex items-center justify-center gap-2 transition shadow-sm"
+                  >
+                    <Play className="w-5 h-5" />
+                    {creatingRoom ? '正在建立房間...' : '建立房間並開始（Host）'}
+                  </button>
+                  <button
+                    onClick={openEditor}
+                    className="w-full py-3 px-5 rounded-lg bg-white hover:bg-[#F5E8E7] border border-[#C9A8A4] text-[#8B261D] font-semibold flex items-center justify-center gap-2 transition"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    編輯題庫範本與媒體（題庫管理）
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 學員作答端 */}
+            <form
+              onSubmit={handleJoinRoom}
+              className="bg-white border border-[#C9A8A4] rounded-xl p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-5"
+            >
+              <div className="space-y-4">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EBF1F4] border border-[#B0C4CF] text-[#2C424E] text-xs font-bold">
+                  學員作答端（手機／平板）
+                </span>
+                <h2 className="text-2xl font-bold text-[#1E293B]">加入訓練房間</h2>
+                <p className="text-[#475569] text-sm leading-relaxed">
+                  {isJoinedViaQr
+                    ? '已為你自動帶入房間代碼，只需輸入你的暱稱或編號即可加入大廳等待開考。'
+                    : '請輸入主螢幕上顯示的 6 位數房間代碼（PIN）及你的暱稱或編號，即可同步連線進入大廳。'}
+                </p>
+
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-[#334155]">
+                    房間代碼（6 位數 PIN）
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={joinPinInput}
+                    onChange={(e) => setJoinPinInput(e.target.value.replace(/\D/g, ''))}
+                    placeholder="例如：123456"
+                    className="w-full px-4 py-3 rounded-lg bg-[#F8FAFC] border border-[#94A3B8] focus:border-[#8B261D] focus:ring-2 focus:ring-[#8B261D]/20 outline-none text-center text-2xl font-mono font-bold tracking-[0.3em] text-[#1E293B]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-semibold text-[#334155]">
+                    學員暱稱 / 編號
+                  </label>
+                  <input
+                    ref={nicknameRef}
+                    type="text"
+                    maxLength={24}
+                    value={nicknameInput}
+                    onChange={(e) => setNicknameInput(e.target.value)}
+                    placeholder="例如：陳大文 / A隊-01"
+                    className="w-full px-4 py-3 rounded-lg bg-[#F8FAFC] border border-[#94A3B8] focus:border-[#8B261D] focus:ring-2 focus:ring-[#8B261D]/20 outline-none text-base font-medium text-[#1E293B]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={joining}
+                className="w-full py-3.5 px-5 rounded-lg bg-[#2C424E] hover:bg-[#1E313B] disabled:opacity-60 text-white font-bold flex items-center justify-center gap-2 transition shadow-sm"
+              >
+                {joining ? '正在加入...' : '加入大廳'}
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </form>
+          </div>
+        </main>
+      )}
+
+      {/* ==================== 2. 題庫編輯器 ==================== */}
+      {mode === 'editor' && (
+        <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-6 space-y-5">
+          <div className="bg-white border border-[#C9A8A4] rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+            <div>
+              <h2 className="text-xl font-bold text-[#1E293B]">題庫管理與編輯</h2>
+              <p className="text-xs text-[#64748B]">共 {editingQuestions.length} 題，儲存後會同步至雲端資料庫</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={jsonImportRef}
+                type="file"
+                accept="application/json"
+                onChange={handleImportJson}
+                className="hidden"
+              />
+              <button
+                onClick={() => jsonImportRef.current?.click()}
+                className="px-3 py-2 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[#334155] text-sm font-semibold flex items-center gap-1.5"
+              >
+                <Upload className="w-4 h-4" />
+                匯入 JSON
+              </button>
+              <button
+                onClick={handleExportJson}
+                className="px-3 py-2 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[#334155] text-sm font-semibold flex items-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                匯出 JSON
+              </button>
+              <button
+                onClick={addEditQuestion}
+                className="px-3 py-2 rounded-lg bg-[#2C424E] hover:bg-[#1E313B] text-white text-sm font-semibold flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                新增題目
+              </button>
+              <button
+                onClick={handleSaveBank}
+                disabled={savingBank}
+                className="px-4 py-2 rounded-lg bg-[#8B261D] hover:bg-[#701E17] disabled:opacity-60 text-white text-sm font-bold flex items-center gap-1.5"
+              >
+                <Save className="w-4 h-4" />
+                {savingBank ? '儲存中...' : '儲存至雲端'}
+              </button>
             </div>
           </div>
-        )}
 
-        {/* ==================== 2. 題庫管理編輯器 ==================== */}
-        {mode === 'editor' && (
-          <div className="max-w-4xl w-full mx-auto px-4 py-6 space-y-6">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold text-white">題庫管理（共 {questions.length} 題）</h2>
-                <p className="text-sm text-slate-400">修改完成後請點擊「儲存至雲端」，之後建立房間會自動套用最新題庫。</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleExportJson}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm text-slate-200 transition"
-                >
-                  <Download className="w-4 h-4" />
-                  匯出 JSON
-                </button>
-                <button
-                  onClick={() => jsonImportRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm text-slate-200 transition"
-                >
-                  <Upload className="w-4 h-4" />
-                  匯入 JSON
-                </button>
-                <input
-                  ref={jsonImportRef}
-                  type="file"
-                  accept="application/json"
-                  onChange={handleImportJson}
-                  className="hidden"
+          <div className="space-y-4">
+            {editingQuestions.map((q, qIdx) => (
+              <div
+                key={q.id || qIdx}
+                className="bg-white border border-[#C9A8A4] rounded-xl p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-3 py-1 rounded bg-[#F5E8E7] text-[#8B261D] text-sm font-bold">
+                    第 {qIdx + 1} 題
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-sm text-[#475569] font-medium">
+                      <Clock className="w-4 h-4 text-[#8B261D]" />
+                      限時
+                      <input
+                        type="number"
+                        min={5}
+                        max={180}
+                        value={q.timeLimit || 20}
+                        onChange={(e) =>
+                          updateEditQuestion(qIdx, 'timeLimit', Number(e.target.value) || 20)
+                        }
+                        className="w-16 px-2 py-1 border border-[#CBD5E1] rounded text-center text-[#1E293B]"
+                      />
+                      秒
+                    </label>
+                    <button
+                      onClick={() => removeEditQuestion(qIdx)}
+                      className="p-1.5 rounded text-[#B91C1C] hover:bg-[#FEE2E2]"
+                      title="刪除此題"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  rows={2}
+                  value={q.text}
+                  onChange={(e) => updateEditQuestion(qIdx, 'text', e.target.value)}
+                  placeholder="輸入題目內容..."
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-[#CBD5E1] focus:border-[#8B261D] outline-none text-[#1E293B] font-medium"
                 />
-                <button
-                  onClick={handleAddQuestion}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-sm text-emerald-300 font-medium transition"
-                >
-                  <Plus className="w-4 h-4" />
-                  新增題目
-                </button>
-                <button
-                  onClick={handleSaveBankToCloud}
-                  disabled={isSavingBank}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-sm text-white font-semibold transition"
-                >
-                  <Save className="w-4 h-4" />
-                  {isSavingBank ? '儲存中...' : '儲存至雲端'}
-                </button>
-              </div>
-            </div>
 
-            <div className="space-y-4">
-              {questions.map((q, qIdx) => (
-                <div
-                  key={q.id || qIdx}
-                  className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-3 py-1 rounded-full bg-blue-600/20 border border-blue-500/30 text-blue-300 text-xs font-bold">
-                      第 {qIdx + 1} 題
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <label className="text-xs text-slate-400 flex items-center gap-1.5">
-                        作答秒數
-                        <input
-                          type="number"
-                          min={5}
-                          max={120}
-                          value={q.timeLimit || 20}
-                          onChange={(e) =>
-                            handleUpdateQuestion(qIdx, 'timeLimit', Number(e.target.value) || 20)
-                          }
-                          className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white text-center text-xs"
-                        />
-                      </label>
-                      <button
-                        onClick={() => handleDeleteQuestion(qIdx)}
-                        className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 transition"
-                        title="刪除題目"
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {q.options.map((opt, optIdx) => {
+                    const isAns = q.correctIndex === optIdx;
+                    return (
+                      <div
+                        key={optIdx}
+                        className={`flex items-center gap-2 p-2 rounded-lg border ${
+                          isAns
+                            ? 'bg-[#EEF5F0] border-[#456D51]'
+                            : 'bg-[#F8FAFC] border-[#CBD5E1]'
+                        }`}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <button
+                          type="button"
+                          onClick={() => updateEditQuestion(qIdx, 'correctIndex', optIdx)}
+                          className={`w-8 h-8 rounded-md font-bold text-sm shrink-0 flex items-center justify-center transition ${
+                            isAns
+                              ? 'bg-[#214D2F] text-white'
+                              : 'bg-[#E2E8F0] text-[#334155] hover:bg-[#CBD5E1]'
+                          }`}
+                          title="設為正確答案"
+                        >
+                          {OPTION_LABELS[optIdx]}
+                        </button>
+                        <input
+                          type="text"
+                          value={opt}
+                          onChange={(e) => updateEditOption(qIdx, optIdx, e.target.value)}
+                          className="flex-1 bg-transparent outline-none text-sm font-medium text-[#1E293B]"
+                        />
+                        {isAns && (
+                          <CheckCircle2 className="w-4 h-4 text-[#214D2F] shrink-0" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="flex items-center gap-2 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2">
+                    <ImageIcon className="w-4 h-4 text-[#64748B] shrink-0" />
+                    <input
+                      type="url"
+                      value={q.imageUrl || ''}
+                      onChange={(e) => updateEditQuestion(qIdx, 'imageUrl', e.target.value)}
+                      placeholder="圖片網址（選填）"
+                      className="flex-1 bg-transparent outline-none text-xs text-[#1E293B]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg px-3 py-2">
+                    <Video className="w-4 h-4 text-[#64748B] shrink-0" />
+                    <input
+                      type="url"
+                      value={q.videoUrl || ''}
+                      onChange={(e) => updateEditQuestion(qIdx, 'videoUrl', e.target.value)}
+                      placeholder="YouTube 或 MP4 影片網址（選填）"
+                      className="flex-1 bg-transparent outline-none text-xs text-[#1E293B]"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </main>
+      )}
+
+      {/* ==================== 3. 主持人投影端（16:9 寬螢幕比例） ==================== */}
+      {mode === 'host' && roomData && (
+        <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-4 flex flex-col justify-center">
+          <div className="w-full aspect-video max-h-[calc(100vh-100px)] flex flex-col justify-between gap-4">
+            {/* 大廳等待中 */}
+            {roomData.status === 'lobby' && (
+              <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 gap-6 items-stretch min-h-0">
+                <div className="lg:col-span-2 bg-white border border-[#C9A8A4] rounded-xl p-6 text-center shadow-sm flex flex-col justify-center gap-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-[#8B261D]">掃描 QR Code 或輸入 PIN 加入</p>
+                    <div className="flex items-center justify-center gap-3">
+                      <span className="text-5xl font-mono font-extrabold tracking-[0.15em] text-[#1E293B]">
+                        {roomPin}
+                      </span>
+                      <button
+                        onClick={() => copyText(roomPin, 'pin')}
+                        className="p-2 rounded-lg bg-[#F5E8E7] hover:bg-[#EAD4D2] text-[#8B261D]"
+                        title="複製 PIN 碼"
+                      >
+                        {copiedPin ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
                       </button>
                     </div>
                   </div>
 
-                  <textarea
-                    rows={2}
-                    value={q.question}
-                    onChange={(e) => handleUpdateQuestion(qIdx, 'question', e.target.value)}
-                    placeholder="輸入題目內容..."
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-blue-500 focus:outline-none text-white text-sm"
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {q.options.map((opt, optIdx) => (
-                      <div
-                        key={optIdx}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-xl border ${
-                          q.correctIndex === optIdx
-                            ? 'bg-emerald-950/40 border-emerald-500/60'
-                            : 'bg-slate-950 border-slate-800'
-                        }`}
+                  {qrImageUrl && (
+                    <div className="flex flex-col items-center gap-2">
+                      <button
+                        onClick={() => setShowQrModal(true)}
+                        className="p-2 bg-white border-2 border-[#8B261D]/30 rounded-xl hover:border-[#8B261D] transition shadow-sm"
+                        title="點擊放大 QR Code"
                       >
-                        <input
-                          type="radio"
-                          name={`correct_${qIdx}`}
-                          checked={q.correctIndex === optIdx}
-                          onChange={() => handleUpdateQuestion(qIdx, 'correctIndex', optIdx)}
-                          className="accent-emerald-500 w-4 h-4 shrink-0"
-                        />
-                        <span className="text-xs font-bold text-slate-400 w-4">
-                          {OPTION_STYLES[optIdx].label}
-                        </span>
-                        <input
-                          type="text"
-                          value={opt}
-                          onChange={(e) => handleUpdateOption(qIdx, optIdx, e.target.value)}
-                          className="flex-1 bg-transparent text-sm text-white focus:outline-none"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                    <div className="flex items-center gap-2">
-                      {q.mediaType === 'youtube' || q.mediaType === 'mp4' ? (
-                        <Video className="w-4 h-4 text-slate-400 shrink-0" />
-                      ) : (
-                        <ImageIcon className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                      <select
-                        value={q.mediaType || 'none'}
-                        onChange={(e) => handleUpdateQuestion(qIdx, 'mediaType', e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"
+                        <img src={qrImageUrl} alt="房間 QR Code" className="w-48 h-48 object-contain" />
+                      </button>
+                      <button
+                        onClick={() => copyText(joinUrl, 'link')}
+                        className="text-xs font-semibold text-[#2C424E] hover:underline flex items-center gap-1"
                       >
-                        <option value="none">無附帶媒體</option>
-                        <option value="image">圖片網址 (Image)</option>
-                        <option value="youtube">YouTube 影片網址</option>
-                        <option value="mp4">MP4 影片直連網址</option>
-                      </select>
-                    </div>
-                    <input
-                      type="text"
-                      value={q.mediaUrl || ''}
-                      disabled={!q.mediaType || q.mediaType === 'none'}
-                      onChange={(e) => handleUpdateQuestion(qIdx, 'mediaUrl', e.target.value)}
-                      placeholder="貼上圖片或影片網址..."
-                      className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 disabled:opacity-40 text-sm text-white focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-
-                  <input
-                    type="text"
-                    value={q.explanation || ''}
-                    onChange={(e) => handleUpdateQuestion(qIdx, 'explanation', e.target.value)}
-                    placeholder="選填：公布答案時顯示的簡短解析"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ==================== 3. 主持人畫面 ==================== */}
-        {mode === 'host' && roomData && (
-          <div className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 flex flex-col">
-            {/* 大廳等待中 */}
-            {roomData.status === 'lobby' && (
-              <div className="flex-1 grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
-                <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-5 shadow-xl">
-                  <div className="space-y-1">
-                    <p className="text-xs font-semibold uppercase tracking-widest text-blue-400">
-                      房間代碼 (PIN)
-                    </p>
-                    <div className="text-5xl font-black tracking-[0.2em] text-white font-mono">
-                      {roomPin}
-                    </div>
-                  </div>
-
-                  <div className="bg-white p-3 rounded-2xl inline-block shadow-lg">
-                    <img src={qrImageUrl} alt="加入房間 QR Code" className="w-56 h-56 mx-auto" />
-                  </div>
-
-                  <p className="text-xs text-slate-400">
-                    請學員用手機相機掃描 QR Code，或打開網址輸入 6 位數 PIN 碼加入
-                  </p>
-
-                  <div className="flex items-center justify-center gap-2">
-                    <button
-                      onClick={() => handleCopyText(roomPin, 'pin')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium transition"
-                    >
-                      {copiedPin ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      複製 PIN
-                    </button>
-                    <button
-                      onClick={() => handleCopyText(joinUrl, 'link')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium transition"
-                    >
-                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      複製連結
-                    </button>
-                    <button
-                      onClick={() => setShowQrModal(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium transition"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      放大
-                    </button>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-2xl p-6 flex flex-col gap-5 shadow-xl min-h-[420px]">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-                    <div className="flex items-center gap-2.5">
-                      <Users className="w-6 h-6 text-emerald-400" />
-                      <h2 className="text-xl font-bold text-white">
-                        已加入學員（{players.length} 人）
-                      </h2>
-                    </div>
-                    <button
-                      onClick={handleStartQuiz}
-                      disabled={players.length === 0}
-                      className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold flex items-center gap-2 transition shadow-lg shadow-emerald-900/30"
-                    >
-                      <Play className="w-5 h-5" />
-                      開始測驗（共 {roomData.questions?.length || 0} 題）
-                    </button>
-                  </div>
-
-                  {players.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-slate-500 gap-2 py-16">
-                      <Users className="w-12 h-12 opacity-30" />
-                      <p>等待學員掃描 QR Code 加入中...</p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                      {players.map((p) => (
-                        <div
-                          key={p.id}
-                          className="px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-center font-semibold text-slate-100 truncate"
-                        >
-                          {p.nickname}
-                        </div>
-                      ))}
+                        <Link2 className="w-3.5 h-3.5" />
+                        {copiedLink ? '已複製加入連結' : '複製學員加入連結'}
+                      </button>
                     </div>
                   )}
+                </div>
+
+                <div className="lg:col-span-3 bg-white border border-[#C9A8A4] rounded-xl p-6 shadow-sm flex flex-col justify-between min-h-0">
+                  <div className="space-y-4 overflow-hidden flex flex-col flex-1">
+                    <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                      <h2 className="text-xl font-bold text-[#1E293B] flex items-center gap-2">
+                        <Users className="w-5 h-5 text-[#8B261D]" />
+                        已加入學員（{players.length} 人）
+                      </h2>
+                      <span className="text-sm font-medium text-[#64748B]">
+                        共 {roomData.questions?.length || 0} 題
+                      </span>
+                    </div>
+
+                    {players.length === 0 ? (
+                      <div className="flex-1 flex items-center justify-center text-[#64748B] text-base">
+                        等待學員掃碼加入大廳中...
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2.5 overflow-y-auto content-start py-1">
+                        {players.map((p) => (
+                          <span
+                            key={p.id}
+                            className="px-4 py-2 rounded-lg bg-[#F5E8E7] border border-[#D4B0AC] text-[#1E293B] font-bold text-base shadow-sm"
+                          >
+                            {p.nickname}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-4 border-t border-[#E2E8F0] flex justify-end">
+                    <button
+                      onClick={handleStartQuiz}
+                      className="px-8 py-3.5 rounded-xl bg-[#8B261D] hover:bg-[#701E17] text-white text-lg font-bold flex items-center gap-2 shadow-md transition"
+                    >
+                      <Play className="w-5 h-5" />
+                      開始作答
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
 
             {/* 進行中 / 公布答案 */}
             {(roomData.status === 'question' || roomData.status === 'reveal') && currentQuestion && (
-              <div className="flex-1 flex flex-col gap-6">
-                <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 rounded-2xl px-5 py-3">
+              <div className="flex-1 flex flex-col justify-between gap-4 min-h-0">
+                {/* 狀態列 */}
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#C9A8A4] rounded-xl px-5 py-3 shadow-sm">
                   <div className="flex items-center gap-3">
-                    <span className="px-3 py-1 rounded-full bg-blue-600/20 border border-blue-500/40 text-blue-300 text-sm font-bold">
-                      第 {currentQuestionIndex + 1} / {roomData.questions.length} 題
+                    <span className="px-3 py-1 rounded bg-[#F5E8E7] border border-[#D4B0AC] text-[#8B261D] text-sm font-bold">
+                      第 {(roomData.currentQuestionIndex || 0) + 1} / {roomData.questions.length} 題
                     </span>
-                    <span className="text-sm text-slate-400">
-                      PIN：<span className="font-mono font-bold text-white">{roomPin}</span>
+                    <span className="font-mono font-bold text-[#334155] text-sm">
+                      PIN：{roomPin}
                     </span>
                   </div>
 
                   <div className="flex items-center gap-4">
-                    <div className="flex items-center gap-1.5 text-sm text-slate-300">
-                      <Users className="w-4 h-4 text-emerald-400" />
-                      <span>
-                        已作答 <b className="text-white">{answerStats.answeredCount}</b> / {players.length}
-                      </span>
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-[#2C424E]">
+                      <Users className="w-4 h-4" />
+                      已作答 {answerStats.totalAnswered} / {players.length}
                     </div>
                     {roomData.status === 'question' && (
                       <div
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full font-mono font-bold text-lg ${
+                        className={`px-3.5 py-1 rounded-full font-mono font-bold text-base flex items-center gap-1.5 ${
                           timeLeft <= 5
-                            ? 'bg-rose-600/25 text-rose-300 border border-rose-500/50'
-                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            ? 'bg-[#FEE2E2] text-[#991B1B] border border-[#F87171]'
+                            : 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]'
                         }`}
                       >
-                        <Clock className="w-5 h-5" />
+                        <Clock className="w-4 h-4" />
                         {timeLeft}s
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center shadow-xl">
-                  <h2 className="text-2xl sm:text-3xl font-bold text-white leading-snug">
-                    {currentQuestion.question}
+                {/* 題目卡片 */}
+                <div className="bg-white border border-[#C9A8A4] rounded-xl px-6 py-5 shadow-sm flex flex-col justify-center items-center text-center gap-2">
+                  <h2 className="text-2xl sm:text-3xl font-bold text-[#1E293B] leading-snug">
+                    {currentQuestion.text}
                   </h2>
-                  <QuestionMedia
-                    mediaType={currentQuestion.mediaType}
-                    mediaUrl={currentQuestion.mediaUrl}
-                  />
+                  {renderMedia(currentQuestion)}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* A / B / C / D 選項（高對比 LIFIPS 色系） */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 min-h-0">
                   {currentQuestion.options.map((opt, idx) => {
+                    const style = OPTION_STYLES[idx];
                     const isCorrect = idx === currentQuestion.correctIndex;
-                    const count = answerStats.counts[idx];
+                    const count = answerStats.counts[idx] || 0;
                     const pct =
-                      answerStats.answeredCount > 0
-                        ? Math.round((count / answerStats.answeredCount) * 100)
+                      answerStats.totalAnswered > 0
+                        ? Math.round((count / answerStats.totalAnswered) * 100)
                         : 0;
-                    const isRevealed = roomData.status === 'reveal';
+                    const dimmed = roomData.status === 'reveal' && !isCorrect;
+
                     return (
                       <div
                         key={idx}
-                        className={`relative rounded-2xl border p-5 overflow-hidden transition ${
-                          isRevealed
-                            ? isCorrect
-                              ? 'bg-emerald-950/60 border-emerald-400 ring-2 ring-emerald-400/50'
-                              : 'bg-slate-900/50 border-slate-800 opacity-50'
-                            : `${OPTION_STYLES[idx].bg}`
+                        className={`relative rounded-xl border-2 px-5 py-4 flex items-center justify-between gap-4 shadow-sm transition overflow-hidden ${style.bg} ${style.border} ${
+                          dimmed ? 'opacity-45' : 'opacity-100'
                         }`}
                       >
-                        {isRevealed && (
+                        {roomData.status === 'reveal' && (
                           <div
-                            className={`absolute inset-y-0 left-0 opacity-20 ${
-                              isCorrect ? 'bg-emerald-400' : 'bg-slate-400'
-                            }`}
+                            className={`absolute left-0 top-0 bottom-0 opacity-30 ${style.bar}`}
                             style={{ width: `${pct}%` }}
                           />
                         )}
-                        <div className="relative flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-9 h-9 rounded-xl bg-black/25 flex items-center justify-center font-bold text-white shrink-0">
-                              {OPTION_STYLES[idx].label}
-                            </span>
-                            <span className="text-lg font-semibold text-white">{opt}</span>
-                          </div>
-                          {isRevealed && (
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="text-sm font-bold text-white">
-                                {count} 人 ({pct}%)
-                              </span>
-                              {isCorrect && <CheckCircle2 className="w-6 h-6 text-emerald-400" />}
-                            </div>
-                          )}
+                        <div className="relative z-10 flex items-center gap-4 min-w-0">
+                          <span
+                            className={`w-11 h-11 rounded-lg font-extrabold text-xl flex items-center justify-center shrink-0 shadow-sm ${style.badge}`}
+                          >
+                            {OPTION_LABELS[idx]}
+                          </span>
+                          <span className={`text-lg sm:text-xl font-bold leading-snug ${style.text}`}>
+                            {opt}
+                          </span>
                         </div>
+
+                        {roomData.status === 'reveal' && (
+                          <div className="relative z-10 flex items-center gap-2 shrink-0">
+                            <span className="px-2.5 py-1 rounded bg-white/85 text-[#1E293B] font-bold text-sm shadow-sm">
+                              {count} 人 ({pct}%)
+                            </span>
+                            {isCorrect && (
+                              <CheckCircle2 className="w-7 h-7 text-[#14532D] fill-white" />
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
                 </div>
 
-                {roomData.status === 'reveal' && currentQuestion.explanation && (
-                  <div className="bg-blue-950/40 border border-blue-500/40 rounded-2xl px-5 py-4 text-blue-100 text-sm">
-                    <span className="font-bold text-blue-300 mr-2">解析：</span>
-                    {currentQuestion.explanation}
-                  </div>
-                )}
-
-                <div className="flex justify-end gap-3">
+                {/* 底部操作列 */}
+                <div className="flex items-center justify-end gap-3">
                   {roomData.status === 'question' ? (
                     <button
                       onClick={handleRevealAnswer}
-                      className="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold flex items-center gap-2 transition"
+                      className="px-6 py-3 rounded-xl bg-[#9A6B12] hover:bg-[#7D570F] text-white font-bold flex items-center gap-2 shadow-sm transition"
                     >
                       公布答案與統計
                       <ChevronRight className="w-5 h-5" />
@@ -1347,9 +1359,9 @@ export default function App() {
                   ) : (
                     <button
                       onClick={handleNextQuestion}
-                      className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold flex items-center gap-2 transition"
+                      className="px-6 py-3 rounded-xl bg-[#8B261D] hover:bg-[#701E17] text-white font-bold flex items-center gap-2 shadow-sm transition"
                     >
-                      {currentQuestionIndex + 1 >= roomData.questions.length
+                      {(roomData.currentQuestionIndex || 0) + 1 >= roomData.questions.length
                         ? '查看最終排行榜'
                         : '下一題'}
                       <ChevronRight className="w-5 h-5" />
@@ -1361,49 +1373,52 @@ export default function App() {
 
             {/* 最終排行榜 */}
             {roomData.status === 'finished' && (
-              <div className="max-w-3xl w-full mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+              <div className="flex-1 w-full bg-white border border-[#C9A8A4] rounded-xl p-6 sm:p-8 shadow-sm flex flex-col justify-between gap-6 overflow-y-auto">
                 <div className="text-center space-y-2">
-                  <Trophy className="w-14 h-14 text-amber-400 mx-auto" />
-                  <h2 className="text-3xl font-black text-white">測驗結束・最終排行榜</h2>
-                  <p className="text-slate-400 text-sm">感謝所有學員參與本次專業訓練互動答題</p>
+                  <Trophy className="w-14 h-14 text-[#9A6B12] mx-auto" />
+                  <h2 className="text-3xl font-extrabold text-[#1E293B]">最終排行榜</h2>
+                  <p className="text-[#475569] font-medium">
+                    感謝所有學員參與本次溫故知新工作坊
+                  </p>
                 </div>
 
-                <div className="space-y-3">
-                  {players.map((p, idx) => (
-                    <div
-                      key={p.id}
-                      className={`flex items-center justify-between px-4 py-3.5 rounded-xl border ${
-                        idx === 0
-                          ? 'bg-amber-500/15 border-amber-400/50'
-                          : idx === 1
-                          ? 'bg-slate-300/10 border-slate-400/40'
-                          : idx === 2
-                          ? 'bg-orange-600/15 border-orange-500/40'
-                          : 'bg-slate-950 border-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center font-bold text-sm text-white shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-lg text-white truncate">{p.nickname}</span>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-mono font-black text-xl text-blue-300">
+                <div className="max-w-3xl w-full mx-auto space-y-2.5 flex-1">
+                  {players.length === 0 ? (
+                    <p className="text-center text-[#64748B]">尚無學員紀錄</p>
+                  ) : (
+                    players.slice(0, 10).map((p, idx) => (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between px-5 py-3 rounded-xl border ${
+                          idx === 0
+                            ? 'bg-[#FDF4DC] border-[#D9A94E]'
+                            : idx === 1
+                            ? 'bg-[#EBF1F4] border-[#8299A5]'
+                            : idx === 2
+                            ? 'bg-[#F5E8E7] border-[#C9A8A4]'
+                            : 'bg-[#F8FAFC] border-[#CBD5E1]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-4">
+                          <span className="w-8 h-8 rounded-full bg-[#1E293B] text-white font-bold text-sm flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <span className="text-lg font-bold text-[#1E293B]">
+                            {p.nickname}
+                          </span>
+                        </div>
+                        <span className="text-xl font-mono font-extrabold text-[#8B261D]">
                           {p.score || 0} 分
-                        </div>
-                        <div className="text-xs text-slate-400">
-                          答對 {p.correctCount || 0} / {roomData.questions?.length || 0} 題
-                        </div>
+                        </span>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
 
-                <div className="flex justify-center pt-2">
+                <div className="flex justify-center">
                   <button
                     onClick={handleCloseRoom}
-                    className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center gap-2 transition"
+                    className="px-6 py-3 rounded-lg bg-[#8B261D] hover:bg-[#701E17] text-white font-semibold flex items-center gap-2 transition shadow-sm"
                   >
                     <RotateCcw className="w-4 h-4" />
                     結束並返回首頁
@@ -1412,160 +1427,181 @@ export default function App() {
               </div>
             )}
           </div>
-        )}
+        </main>
+      )}
 
-        {/* ==================== 4. 學員作答畫面 ==================== */}
-        {mode === 'player' && roomData && (
-          <div className="flex-1 max-w-lg w-full mx-auto px-4 py-6 flex flex-col justify-center">
-            {roomData.status === 'lobby' && (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-4 shadow-xl">
-                <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto" />
-                <h2 className="text-2xl font-bold text-white">已成功進入大廳！</h2>
-                <p className="text-slate-400 text-sm">
-                  你的暱稱：<b className="text-white">{me?.nickname || nicknameInput}</b>
-                </p>
-                <div className="inline-block px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400">
-                  請看投影大螢幕，等待主持人開始測驗...
-                </div>
+      {/* ==================== 4. 學員作答畫面 ==================== */}
+      {mode === 'player' && roomData && (
+        <main className="flex-1 max-w-xl w-full mx-auto px-4 py-6 flex flex-col justify-center gap-5">
+          {/* 學員狀態條 */}
+          <div className="bg-white border border-[#C9A8A4] rounded-xl px-4 py-3 flex items-center justify-between shadow-sm">
+            <div>
+              <p className="text-xs font-bold text-[#64748B]">學員</p>
+              <p className="text-base font-bold text-[#1E293B]">{myPlayer?.nickname || nicknameInput}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-bold text-[#64748B]">目前得分</p>
+              <p className="text-lg font-mono font-extrabold text-[#8B261D]">
+                {myPlayer?.score || 0} 分
+              </p>
+            </div>
+          </div>
+
+          {/* 大廳等待中 */}
+          {roomData.status === 'lobby' && (
+            <div className="bg-white border border-[#C9A8A4] rounded-xl p-8 text-center shadow-sm space-y-4">
+              <Sparkles className="w-12 h-12 text-[#8B261D] mx-auto" />
+              <h2 className="text-2xl font-bold text-[#1E293B]">已成功加入大廳！</h2>
+              <p className="text-[#475569] text-sm">
+                請留意投影螢幕，等待主持人開始測驗。
+              </p>
+              <div className="inline-block px-4 py-2 rounded-lg bg-[#F5E8E7] text-[#8B261D] font-mono font-bold text-lg">
+                PIN：{roomPin}
               </div>
-            )}
+            </div>
+          )}
 
-            {roomData.status === 'question' && currentQuestion && (
-              <div className="space-y-5">
-                <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm">
-                  <span className="font-bold text-blue-300">
-                    第 {currentQuestionIndex + 1} / {roomData.questions.length} 題
+          {/* 作答中（顯示 A/B/C/D + 文字答案） */}
+          {roomData.status === 'question' && currentQuestion && (
+            <div className="space-y-4">
+              <div className="bg-white border border-[#C9A8A4] rounded-xl p-5 shadow-sm space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold px-2.5 py-1 rounded bg-[#F5E8E7] text-[#8B261D]">
+                    第 {(roomData.currentQuestionIndex || 0) + 1} / {roomData.questions.length} 題
                   </span>
-                  <span className="font-mono font-bold text-amber-300 flex items-center gap-1">
+                  <span className="text-sm font-mono font-bold text-[#92400E] flex items-center gap-1">
                     <Clock className="w-4 h-4" />
                     {timeLeft}s
                   </span>
                 </div>
+                <h2 className="text-lg font-bold text-[#1E293B] leading-snug pt-1">
+                  {currentQuestion.text}
+                </h2>
+              </div>
 
-                {playerSelectedIndex !== null ? (
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-4">
-                    <CheckCircle2 className="w-12 h-12 text-blue-400 mx-auto" />
-                    <h3 className="text-xl font-bold text-white">已送出作答！</h3>
-                    <p className="text-slate-400 text-sm">
-                      你選擇了選項{' '}
-                      <b className="text-white">{OPTION_STYLES[playerSelectedIndex].label}</b>
-                      ，請等待主持人公布答案。
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-center">
-                      <p className="text-base font-bold text-white leading-snug">
-                        {currentQuestion.question}
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3">
-                      {currentQuestion.options.map((opt, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => handleSubmitAnswer(idx)}
-                          className={`${OPTION_STYLES[idx].bg} border rounded-2xl p-4 text-left flex items-center gap-3 active:scale-[0.98] transition shadow-lg`}
+              {playerSelectedIndex !== null ? (
+                <div className="bg-white border border-[#C9A8A4] rounded-xl p-8 text-center shadow-sm space-y-3">
+                  <CheckCircle2 className="w-12 h-12 text-[#214D2F] mx-auto" />
+                  <h3 className="text-xl font-bold text-[#1E293B]">
+                    已提交選項 {OPTION_LABELS[playerSelectedIndex]}
+                  </h3>
+                  <p className="text-sm text-[#475569] font-medium">
+                    {currentQuestion.options[playerSelectedIndex]}
+                  </p>
+                  <p className="text-xs text-[#64748B] pt-2">
+                    請等待主持人公布答案...
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {currentQuestion.options.map((opt, idx) => {
+                    const style = OPTION_STYLES[idx];
+                    return (
+                      <button
+                        key={idx}
+                        onClick={() => handleSubmitAnswer(idx)}
+                        className={`w-full text-left rounded-xl border-2 px-4 py-4 flex items-center gap-3.5 shadow-sm active:scale-[0.99] transition ${style.bg} ${style.hover} ${style.border}`}
+                      >
+                        <span
+                          className={`w-10 h-10 rounded-lg font-extrabold text-lg flex items-center justify-center shrink-0 shadow-sm ${style.badge}`}
                         >
-                          <span className="w-9 h-9 rounded-xl bg-black/25 flex items-center justify-center font-bold text-white shrink-0">
-                            {OPTION_STYLES[idx].label}
-                          </span>
-                          <span className="font-semibold text-white text-base">{opt}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {roomData.status === 'reveal' && currentQuestion && (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-4 shadow-xl">
-                {playerSelectedIndex === currentQuestion.correctIndex ? (
-                  <>
-                    <CheckCircle2 className="w-16 h-16 text-emerald-400 mx-auto" />
-                    <h2 className="text-2xl font-black text-emerald-300">答對了！</h2>
-                    <p className="text-lg font-mono font-bold text-white">+{playerLastEarned} 分</p>
-                  </>
-                ) : (
-                  <>
-                    <XCircle className="w-16 h-16 text-rose-400 mx-auto" />
-                    <h2 className="text-2xl font-black text-rose-300">
-                      {playerSelectedIndex === null ? '時間到未作答' : '答錯了'}
-                    </h2>
-                    <p className="text-sm text-slate-300">
-                      正確答案是：
-                      <b className="text-emerald-300">
-                        {OPTION_STYLES[currentQuestion.correctIndex].label}.{' '}
-                        {currentQuestion.options[currentQuestion.correctIndex]}
-                      </b>
-                    </p>
-                  </>
-                )}
-
-                <div className="pt-2 border-t border-slate-800 flex items-center justify-center gap-6 text-sm">
-                  <div>
-                    <span className="text-slate-400">目前總分</span>
-                    <div className="font-mono font-bold text-lg text-white">{me?.score || 0}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">目前排名</span>
-                    <div className="font-mono font-bold text-lg text-amber-300">
-                      第 {myRank || '-'} 名
-                    </div>
-                  </div>
+                          {OPTION_LABELS[idx]}
+                        </span>
+                        <span className={`text-base font-bold leading-snug ${style.text}`}>
+                          {opt}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+          )}
 
-            {roomData.status === 'finished' && (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-5 shadow-xl">
-                <Trophy className="w-16 h-16 text-amber-400 mx-auto" />
-                <h2 className="text-2xl font-black text-white">測驗結束！</h2>
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
-                  <div className="text-sm text-slate-400">你的最終成績</div>
-                  <div className="text-4xl font-mono font-black text-blue-300">
-                    {me?.score || 0} 分
-                  </div>
-                  <div className="text-sm text-amber-300 font-bold">
-                    最終排名：第 {myRank || '-'} 名
-                  </div>
-                </div>
-                <button
-                  onClick={handleLeavePlayer}
-                  className="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold transition"
-                >
-                  返回首頁
-                </button>
+          {/* 公布答案 */}
+          {roomData.status === 'reveal' && currentQuestion && (
+            <div className="bg-white border border-[#C9A8A4] rounded-xl p-7 text-center shadow-sm space-y-4">
+              {myCurrentAnswer?.isCorrect ? (
+                <>
+                  <CheckCircle2 className="w-14 h-14 text-[#214D2F] mx-auto" />
+                  <h2 className="text-2xl font-extrabold text-[#214D2F]">答對了！</h2>
+                  <p className="text-lg font-bold text-[#8B261D]">
+                    +{myCurrentAnswer.points} 分
+                  </p>
+                </>
+              ) : (
+                <>
+                  <XCircle className="w-14 h-14 text-[#991B1B] mx-auto" />
+                  <h2 className="text-2xl font-extrabold text-[#991B1B]">
+                    {myCurrentAnswer ? '答錯了' : '本題未作答'}
+                  </h2>
+                </>
+              )}
+              <div className="bg-[#EEF5F0] border border-[#77A384] rounded-lg px-4 py-3 text-left">
+                <p className="text-xs font-bold text-[#214D2F]">正確答案</p>
+                <p className="text-base font-bold text-[#1E293B] mt-0.5">
+                  {OPTION_LABELS[currentQuestion.correctIndex]}.{' '}
+                  {currentQuestion.options[currentQuestion.correctIndex]}
+                </p>
               </div>
-            )}
-          </div>
-        )}
-      </main>
+              <p className="text-xs text-[#64748B]">目前排名：第 {myRank || '-'} 名</p>
+            </div>
+          )}
+
+          {/* 測驗結束 */}
+          {roomData.status === 'finished' && (
+            <div className="bg-white border border-[#C9A8A4] rounded-xl p-8 text-center shadow-sm space-y-4">
+              <Trophy className="w-14 h-14 text-[#9A6B12] mx-auto" />
+              <h2 className="text-2xl font-extrabold text-[#1E293B]">測驗結束</h2>
+              <p className="text-[#475569] text-sm">
+                感謝參與溫故知新工作坊！
+              </p>
+              <div className="bg-[#F5E8E7] border border-[#D4B0AC] rounded-xl p-4 space-y-1">
+                <p className="text-sm font-bold text-[#8B261D]">最終排名</p>
+                <p className="text-3xl font-extrabold text-[#1E293B]">
+                  第 {myRank || '-'} 名
+                </p>
+                <p className="text-lg font-mono font-bold text-[#8B261D]">
+                  總分：{myPlayer?.score || 0} 分
+                </p>
+              </div>
+              <button
+                onClick={handleLeaveAsPlayer}
+                className="w-full py-3 rounded-lg bg-[#8B261D] hover:bg-[#701E17] text-white font-bold transition"
+              >
+                返回首頁
+              </button>
+            </div>
+          )}
+        </main>
+      )}
 
       {/* QR Code 放大視窗 */}
-      {showQrModal && (
+      {showQrModal && qrImageUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
           onClick={() => setShowQrModal(false)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 relative"
+            className="bg-white rounded-2xl p-6 max-w-md w-full text-center space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              onClick={() => setShowQrModal(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <h3 className="text-lg font-bold text-white">掃描 QR Code 加入房間</h3>
-            <div className="text-4xl font-mono font-black tracking-[0.2em] text-blue-400">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#1E293B] flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-[#8B261D]" />
+                掃描加入房間
+              </h3>
+              <button
+                onClick={() => setShowQrModal(false)}
+                className="p-1 rounded hover:bg-[#F1F5F9]"
+              >
+                <X className="w-5 h-5 text-[#475569]" />
+              </button>
+            </div>
+            <img src={qrImageUrl} alt="放大 QR Code" className="w-72 h-72 mx-auto object-contain" />
+            <p className="text-3xl font-mono font-extrabold tracking-[0.2em] text-[#8B261D]">
               {roomPin}
-            </div>
-            <div className="bg-white p-4 rounded-2xl inline-block">
-              <img src={qrImageUrl} alt="放大 QR Code" className="w-64 h-64 mx-auto" />
-            </div>
-            <p className="text-xs text-slate-400 break-all">{joinUrl}</p>
+            </p>
           </div>
         </div>
       )}
